@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<!--[if lt IE 7]>      <html class="no-js lt-ie9 lt-ie8 lt-ie7"> <![endif]-->
+<!--[if IE 7]>         <html class="no-js lt-ie9 lt-ie8"> <![endif]-->
+<!--[if IE 8]>         <html class="no-js lt-ie9"> <![endif]-->
+<!--[if gt IE 8]><!--> <html class="no-js"> <!--<![endif]-->
+    <head>
+        <meta charset="utf-8">
+        <title>    Rtos-custom_SVC_handler
+</title>
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <link href='https://fonts.googleapis.com/css?family=Gentium+Book+Basic|Merriweather:400,300' rel='stylesheet' type='text/css'>
+        <link rel="stylesheet" href="/theme/css/cid.css">
+    </head>
+    <body>
+        <!--[if lt IE 7]>
+            <p class="chromeframe">You are using an <strong>outdated</strong> browser. Please <a href="http://browsehappy.com/">upgrade your browser</a> or <a href="http://www.google.com/chromeframe/?redirect=true">activate Google Chrome Frame</a> to improve your experience.</p>
+        <![endif]-->
+
+            <div class="container">
+
+<header class="blog-header">
+    <h1><a href="">UNDERSTANDING PENGUINS AND PUFFERS</a></h1>
+    <p> Sharing the knowledge of Linux & OpenBSD as I go deeper </p>
+    <nav>
+        <a href="/">INDEX</a>
+        <a href="/archives">ARCHIVES</a>
+        <a href="/categories">CATEGORIES</a>
+    </nav>
+</header>
+
+    <div class="post">
+
+        <header>
+            <h1>Rtos-custom_SVC_handler</h1>
+            <p class="date">Written on <time datetime="2026-01-23T14:09:00+05:30">Jan 23, 2026</time></p>
+        </header>
+
+        <article>
+            <div class="section" id="what-is-svc">
+<h2>What is SVC?</h2>
+<p>Service/ Supervisor/ System calls are calls made by user processes/threads to
+access system level resources by calling an software interrupt. Usually
+in arm it is known as <code>SWI/SVC</code>, in x86 it's <code>syscall</code>. In linux,
+this instruction is used to pass control to kernel space. The instruction that
+runs after calling this interrupt is known as the service call handler.</p>
+</div>
+<div class="section" id="examples-of-svc">
+<h2>Examples of SVC?</h2>
+<p>In freertos, the svc handler's work is to initialize the psp to point to first
+task's stack and put <code>0xFFFFFFFD</code> in Link register, so as to return in
+Thread mode using psp as stack pointer. The following example shows the exact
+implementation for Cortex-M3 port of Freertos.</p>
+<div class="highlight"><pre><span></span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="w"> </span><span class="p">(</span>
+<span class="w">    </span><span class="s">&quot;   ldr r3, =pxCurrentTCB           </span><span class="se">\n</span><span class="s">&quot;</span><span class="w"> </span><span class="cm">/* Restore the context.*/</span>
+<span class="w">    </span><span class="s">&quot;   ldr r1, [r3]                    </span><span class="se">\n</span><span class="s">&quot;</span><span class="w"> </span><span class="cm">/* Get the pxCurrentTCB</span>
+<span class="cm">                                                    address.*/</span>
+<span class="w">    </span><span class="s">&quot;   ldr r0, [r1]                    </span><span class="se">\n</span><span class="s">&quot;</span><span class="w"> </span><span class="cm">/* The first item in</span>
+<span class="cm">                                                    pxCurrentTCB is the</span>
+<span class="cm">                                                    task top of stack.*/</span>
+<span class="w">    </span><span class="s">&quot;   ldmia r0!, {r4-r11}             </span><span class="se">\n</span><span class="s">&quot;</span><span class="w"> </span><span class="cm">/* Pop the registers that are</span>
+<span class="cm">                                                    not automatically saved</span>
+<span class="cm">                                                    on exception entry and</span>
+<span class="cm">                                                    the critical nesting</span>
+<span class="cm">                                                    count.*/</span>
+<span class="w">    </span><span class="s">&quot;   msr psp, r0                     </span><span class="se">\n</span><span class="s">&quot;</span><span class="w"> </span><span class="cm">/* Restore the task stack</span>
+<span class="cm">                                                    pointer.*/</span>
+<span class="w">    </span><span class="s">&quot;   isb                             </span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">    </span><span class="s">&quot;   mov r0, #0                      </span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">    </span><span class="s">&quot;   msr basepri, r0                 </span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">    </span><span class="s">&quot;   orr r14, #0xd                   </span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">    </span><span class="s">&quot;   bx r14                          </span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">    </span><span class="s">&quot;                                   </span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">    </span><span class="s">&quot;   .ltorg                          </span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">    </span><span class="p">);</span>
+</pre></div>
+</div>
+<div class="section" id="main">
+<h2>Main</h2>
+<div class="highlight"><pre><span></span><span class="n">__attribute__</span><span class="p">((</span><span class="n">optimize</span><span class="p">(</span><span class="s">&quot;O0&quot;</span><span class="p">)))</span><span class="w"> </span><span class="cm">/*So that s is not optimised out*/</span>
+<span class="kt">void</span><span class="w"> </span><span class="n">print</span><span class="p">(</span><span class="kt">char</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">s</span><span class="p">){</span>
+<span class="w">        </span><span class="cm">/*0 has no meaning for now*/</span>
+<span class="w">        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="w"> </span><span class="p">(</span><span class="s">&quot;svc 0</span><span class="se">\n</span><span class="s">&quot;</span><span class="p">);</span>
+<span class="w">        </span><span class="n">s</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">s</span><span class="p">;</span><span class="cm">/*to prevent Werror-unused*/</span>
+<span class="p">}</span>
+<span class="kt">int</span><span class="w"> </span><span class="n">main</span><span class="p">(){</span>
+<span class="w">        </span><span class="n">stdout_uart_init</span><span class="p">();</span>
+<span class="w">        </span><span class="kt">char</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">a</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">&quot;hello</span><span class="se">\n</span><span class="s">&quot;</span><span class="p">;</span>
+<span class="w">        </span><span class="k">while</span><span class="p">(</span><span class="mi">1</span><span class="p">){</span>
+<span class="w">                </span><span class="n">print</span><span class="p">(</span><span class="n">a</span><span class="p">);</span>
+<span class="w">                </span><span class="n">sleep_ms</span><span class="p">(</span><span class="mi">1000</span><span class="p">);</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<div class="section" id="edition-1">
+<h2>Edition 1</h2>
+<p>In armv6, <code>SVC_Handler</code> is named as <code>isr_svcall</code>.</p>
+<div class="highlight"><pre><span></span><span class="n">__attribute__</span><span class="p">((</span><span class="kr">naked</span><span class="p">))</span><span class="w"> </span><span class="cm">/*tell compiler to not add its logic inside*/</span>
+<span class="kt">void</span><span class="w"> </span><span class="n">isr_svcall</span><span class="p">(){</span>
+<span class="w">        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="p">(</span><span class="s">&quot;push {lr}</span><span class="se">\n</span><span class="s">&quot;</span><span class="p">);</span>
+<span class="w">        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="p">(</span><span class="s">&quot;bl puts</span><span class="se">\n</span><span class="s">&quot;</span><span class="p">);</span>
+<span class="w">        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="p">(</span><span class="s">&quot;pop {r0}</span><span class="se">\n</span><span class="s">&quot;</span><span class="p">);</span>
+<span class="w">        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="p">(</span><span class="s">&quot;mov lr,r0</span><span class="se">\n</span><span class="s">&quot;</span><span class="p">);</span>
+<span class="w">        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="p">(</span><span class="s">&quot;bx lr</span><span class="se">\n</span><span class="s">&quot;</span><span class="p">);</span>
+<span class="p">}</span>
+</pre></div>
+<p>Some problems here, First it depends on r0 being intact, if an interrupt
+triggers just between <code>svc 0</code> and <code>isr_svcall</code> r0 will be gone to
+the heavens, which will cause puts to take a dangling pointer.</p>
+</div>
+<div class="section" id="edition-2">
+<h2>Edition 2</h2>
+<p>Now we want to pull the argument from stack so as to protect it from any
+interrupt in between.</p>
+<div class="highlight"><pre><span></span><span class="n">__attribute__</span><span class="p">((</span><span class="kr">naked</span><span class="p">))</span><span class="w"> </span><span class="cm">/*tell compiler to not add its logic inside*/</span>
+<span class="kt">void</span><span class="w"> </span><span class="n">isr_svcall</span><span class="p">(){</span>
+<span class="w">        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="p">(</span><span class="s">&quot;pop {r0}</span><span class="se">\n</span><span class="s">&quot;</span><span class="p">);</span>
+<span class="w">        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="p">(</span><span class="s">&quot;push {lr}</span><span class="se">\n</span><span class="s">&quot;</span><span class="p">);</span>
+<span class="w">        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="p">(</span><span class="s">&quot;bl puts</span><span class="se">\n</span><span class="s">&quot;</span><span class="p">);</span>
+<span class="w">        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="p">(</span><span class="s">&quot;pop {r0}</span><span class="se">\n</span><span class="s">&quot;</span><span class="p">);</span>
+<span class="w">        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="p">(</span><span class="s">&quot;mov lr,r0</span><span class="se">\n</span><span class="s">&quot;</span><span class="p">);</span>
+<span class="w">        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="p">(</span><span class="s">&quot;push {r0}</span><span class="se">\n</span><span class="s">&quot;</span><span class="p">);</span>
+<span class="w">        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="p">(</span><span class="s">&quot;bx lr</span><span class="se">\n</span><span class="s">&quot;</span><span class="p">);</span>
+<span class="p">}</span>
+</pre></div>
+<p>but this has a fatal flaw, It will only work for cases when we haven't started
+running ofoff threads. So let's move on to 3rd edition.</p>
+</div>
+<div class="section" id="edition-3">
+<h2>Edition 3</h2>
+<p>Now we want to gather the first argument, so to fetch that we actually need to
+gather the r0 of the interrupted context, now to know the context we need to
+know if we were in priveleged context(using msp) or unpriveleged(using psp), so
+we use the lr's 4th bit to make that decision. After which we take the sp, get
+the stacked r0.</p>
+<div class="highlight"><pre><span></span><span class="n">__attribute__</span><span class="p">((</span><span class="kr">naked</span><span class="p">))</span><span class="w"> </span><span class="cm">/*tell compiler to not add its logic inside*/</span>
+<span class="kt">void</span><span class="w"> </span><span class="n">isr_svcall</span><span class="p">(){</span>
+<span class="c1">//store msp/psp in r1</span>
+<span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="p">(</span><span class="s">&quot;mov r0,#16</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;mov r1,lr</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;and r0,r1</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;cmp r0,#0</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;beq PSP</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;mrs r1,msp</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;b DONE</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;PSP: mrs r1,psp</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;DONE:</span><span class="se">\n</span><span class="s">&quot;</span>
+
+<span class="w">                </span><span class="s">&quot;pop {r0}</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;push {r0}</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;b puts&quot;</span><span class="p">);</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<div class="section" id="edition-4">
+<h2>Edition 4</h2>
+<p>Now we want to gather the svc number, this number is stored along with the svc
+instruction so to fetch that we actually need to gather the pc of the
+interrupted context, now to know the context we need to know if we were in
+priveleged context(using msp) or unpriveleged(using psp), so we use the lr's
+4th bit to make that decision. After which we take the sp, get the stacked pc,
+as that pc is 4 bytes ahead of svc instruction and svc number is 2 byte ahead
+of svc, we get the svc number's pointer by doing pc - 2, and then read the byte
+at address [pc-2].</p>
+<div class="highlight"><pre><span></span><span class="n">__attribute__</span><span class="p">((</span><span class="kr">naked</span><span class="p">))</span><span class="w"> </span><span class="cm">/*tell compiler to not add its logic inside*/</span>
+<span class="kt">void</span><span class="w"> </span><span class="n">isr_svcall</span><span class="p">(){</span>
+<span class="c1">//store msp/psp in r1</span>
+<span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="p">(</span><span class="s">&quot;mov r0,#16</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;mov r1,lr</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;and r0,r1</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;cmp r0,#0</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;beq PSP</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;mrs r1,msp</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;b DONE</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;PSP: mrs r1,psp</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;DONE:</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;ldr r12,[r12,#24]</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;ldrb r12,[r12,#-2]</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                </span><span class="s">&quot;your_asm_code_here&quot;</span><span class="p">);</span>
+<span class="p">}</span>
+</pre></div>
+<p>Well, this is too counter intuitive, and IMO not practical.
+There is and IPC scratch register, the R12. We can store SVC number there.
+And also if you see, you need too much assembly to read r12 and to manually
+push, pop so many of regs.</p>
+</div>
+<div class="section" id="edition-5">
+<h2>Edition 5</h2>
+<p>The piece de resistance, the final implementation solves multiple problems,
+with least assembly to do the thing. This implementation is very similar to
+linux syscall implementation.</p>
+<div class="highlight"><pre><span></span><span class="cm">/**</span>
+<span class="cm"> * SPDX-License-Identifier: MIT</span>
+<span class="cm"> * Copyright (c) 2025 Sidharth Seela</span>
+<span class="cm"> */</span>
+
+<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;stdio.h&gt;</span>
+<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;stdlib.h&gt;</span>
+<span class="cp">#include</span><span class="cpf">&quot;pico/stdlib.h&quot;</span>
+<span class="k">enum</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">PUTS</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="o">&lt;&lt;</span><span class="mi">4</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+<span class="p">};</span>
+<span class="k">struct</span><span class="w"> </span><span class="nc">__attribute__</span><span class="p">((</span><span class="n">packed</span><span class="p">))</span><span class="w"> </span><span class="n">stacked_bank</span><span class="p">{</span>
+<span class="w">  </span><span class="kt">uint32_t</span><span class="w"> </span><span class="n">r0</span><span class="p">;</span>
+<span class="w">  </span><span class="kt">uint32_t</span><span class="w"> </span><span class="n">r1</span><span class="p">;</span>
+<span class="w">  </span><span class="kt">uint32_t</span><span class="w"> </span><span class="n">r2</span><span class="p">;</span>
+<span class="w">  </span><span class="kt">uint32_t</span><span class="w"> </span><span class="n">r3</span><span class="p">;</span>
+<span class="w">  </span><span class="kt">uint32_t</span><span class="w"> </span><span class="n">r12</span><span class="p">;</span>
+<span class="w">  </span><span class="kt">uint32_t</span><span class="w"> </span><span class="n">lr</span><span class="p">;</span>
+<span class="w">  </span><span class="kt">uint32_t</span><span class="w"> </span><span class="n">return_address</span><span class="p">;</span>
+<span class="w">  </span><span class="kt">uint32_t</span><span class="w"> </span><span class="n">xpsr</span><span class="p">;</span>
+<span class="p">};</span>
+
+<span class="kt">void</span><span class="w"> </span><span class="nf">isr_svcall_c</span><span class="p">(</span><span class="k">struct</span><span class="w"> </span><span class="nc">stacked_bank</span><span class="w"> </span><span class="o">*</span><span class="n">bank</span><span class="p">){</span>
+<span class="w">        </span><span class="c1">//try to pop out regs by encoding sycall param count and then</span>
+<span class="w">        </span><span class="c1">//use function pointer.</span>
+<span class="w">        </span><span class="k">switch</span><span class="p">(</span><span class="n">bank</span><span class="o">-&gt;</span><span class="n">r12</span><span class="p">){</span>
+<span class="w">                </span><span class="k">case</span><span class="w"> </span><span class="no">PUTS</span><span class="p">:</span>
+<span class="w">                        </span><span class="n">puts</span><span class="p">((</span><span class="kt">char</span><span class="w"> </span><span class="o">*</span><span class="p">)</span><span class="n">bank</span><span class="o">-&gt;</span><span class="n">r0</span><span class="p">);</span>
+<span class="w">                        </span><span class="k">break</span><span class="p">;</span>
+<span class="w">                </span><span class="k">default</span><span class="o">:</span>
+<span class="w">                        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="p">(</span><span class="s">&quot;bkpt 1&quot;</span><span class="p">);</span>
+<span class="w">                        </span><span class="k">break</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+
+<span class="p">}</span>
+<span class="n">__attribute__</span><span class="p">((</span><span class="kr">naked</span><span class="p">))</span>
+<span class="kt">void</span><span class="w"> </span><span class="n">isr_svcall</span><span class="p">(){</span>
+<span class="w">        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="p">(</span><span class="s">&quot;mov r0,#16</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                        </span><span class="s">&quot;mov r1,lr</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                        </span><span class="s">&quot;and r0,r1</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                        </span><span class="s">&quot;cmp r0,#0</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                        </span><span class="s">&quot;beq PSP</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                        </span><span class="s">&quot;mrs r0,msp</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                        </span><span class="s">&quot;b DONE</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                        </span><span class="s">&quot;PSP: mrs r0,psp</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                        </span><span class="s">&quot;DONE: b isr_svcall_c</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                        </span><span class="p">);</span>
+
+<span class="p">}</span>
+
+<span class="kt">void</span><span class="w"> </span><span class="n">syscall_1</span><span class="p">(</span><span class="kt">uint32_t</span><span class="w"> </span><span class="n">sys</span><span class="p">,</span><span class="w"> </span><span class="kt">uint32_t</span><span class="w"> </span><span class="n">a</span><span class="p">){</span>
+<span class="w">        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="w"> </span><span class="p">(</span><span class="s">&quot;mov r0, %1</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                        </span><span class="s">&quot;mov r12,%0</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                        </span><span class="s">&quot;svc 0</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                        </span><span class="o">:</span>
+<span class="w">                        </span><span class="o">:</span><span class="s">&quot;r&quot;</span><span class="p">(</span><span class="n">sys</span><span class="p">),</span><span class="s">&quot;r&quot;</span><span class="p">(</span><span class="n">a</span><span class="p">)</span>
+<span class="w">                        </span><span class="o">:</span><span class="s">&quot;r0&quot;</span><span class="p">,</span><span class="s">&quot;r12&quot;</span><span class="p">,</span><span class="s">&quot;memory&quot;</span><span class="p">);</span>
+
+<span class="p">}</span>
+<span class="kt">void</span><span class="w"> </span><span class="n">syscall_2</span><span class="p">(</span><span class="kt">uint32_t</span><span class="w"> </span><span class="n">sys</span><span class="p">,</span><span class="w"> </span><span class="kt">uint32_t</span><span class="w"> </span><span class="n">a</span><span class="p">,</span><span class="w"> </span><span class="kt">uint32_t</span><span class="w"> </span><span class="n">b</span><span class="p">){</span>
+<span class="w">        </span><span class="kr">__asm</span><span class="w"> </span><span class="k">volatile</span><span class="w"> </span><span class="p">(</span><span class="s">&quot;mov r0, %1</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                        </span><span class="s">&quot;mov r1, %2</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                        </span><span class="s">&quot;mov r12,%0</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                        </span><span class="s">&quot;svc 0</span><span class="se">\n</span><span class="s">&quot;</span>
+<span class="w">                        </span><span class="o">:</span>
+<span class="w">                        </span><span class="o">:</span><span class="s">&quot;r&quot;</span><span class="p">(</span><span class="n">sys</span><span class="p">),</span><span class="s">&quot;r&quot;</span><span class="p">(</span><span class="n">a</span><span class="p">),</span><span class="s">&quot;r&quot;</span><span class="p">(</span><span class="n">b</span><span class="p">)</span>
+<span class="w">                        </span><span class="o">:</span><span class="s">&quot;r0&quot;</span><span class="p">,</span><span class="s">&quot;r1&quot;</span><span class="p">,</span><span class="s">&quot;r12&quot;</span><span class="p">,</span><span class="s">&quot;memory&quot;</span><span class="p">);</span>
+<span class="p">}</span>
+<span class="kt">void</span><span class="w"> </span><span class="n">SYS_PUTS</span><span class="p">(</span><span class="kt">char</span><span class="w"> </span><span class="o">*</span><span class="n">s</span><span class="p">){</span>
+<span class="w">        </span><span class="n">syscall_1</span><span class="p">(</span><span class="n">PUTS</span><span class="p">,(</span><span class="kt">uint32_t</span><span class="p">)</span><span class="n">s</span><span class="p">);</span>
+<span class="p">}</span>
+<span class="kt">int</span><span class="w"> </span><span class="n">main</span><span class="p">(){</span>
+<span class="w">        </span><span class="n">stdout_uart_init</span><span class="p">();</span>
+<span class="w">        </span><span class="kt">char</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">a</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">&quot;hello %d</span><span class="se">\n</span><span class="s">&quot;</span><span class="p">;</span>
+<span class="w">        </span><span class="k">extern</span><span class="w"> </span><span class="kt">char</span><span class="w"> </span><span class="n">__StackLimit</span><span class="p">;</span>
+<span class="w">        </span><span class="n">printf</span><span class="p">(</span><span class="s">&quot;%p</span><span class="se">\n</span><span class="s">&quot;</span><span class="p">,(</span><span class="kt">void</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="o">&amp;</span><span class="n">__StackLimit</span><span class="p">);</span>
+<span class="w">        </span><span class="k">while</span><span class="p">(</span><span class="mi">1</span><span class="p">){</span>
+<span class="w">                </span><span class="n">SYS_PUTS</span><span class="p">(</span><span class="n">a</span><span class="p">);</span>
+<span class="w">                </span><span class="n">sleep_ms</span><span class="p">(</span><span class="mi">1000</span><span class="p">);</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="p">}</span>
+</pre></div>
+<p>Checkout more in this <a class="reference external" href="https://medium.com/embedworld/arm-cortex-svc-gateway-to-privileged-system-services-e3f3903d16da">Wadix's blogpost</a></p>
+</div>
+<div class="section" id="result">
+<h2>Result</h2>
+<p>I learnt quite a lot about how syscalls work, register saving. Quite
+interesting experiment really.</p>
+<p>Fun,
+Sidharth</p>
+</div>
+
+        </article>
+
+        <footer>
+            <p>This entry is posted in <a href="/category/rtos.html">Rtos</a>.</p>
+        </footer>
+
+
+    </div>
+
+
+<footer class="blog-footer">
+
+    <ul class="nav">
+            <li><a href="mailto:sidharthseela@gmail.com">Mail</a></li>
+            <li><a href="https://realtimedesign.org">Services</a></li>
+            <li><a href="https://www.github.com/sidharth-458">Github</a></li>
+            <li><a href="https://linkedin.com/in/sidharth-seela">Linkedin</a></li>
+    </ul>
+
+    <p class="disclaimer">
+        Site built using ReST files, with the help of Pelican & cid-theme
+    </p>
+</footer>
+            </div>
+    </body>
+</html>
