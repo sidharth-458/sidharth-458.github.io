@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>Boot time reduction in Linux</title>
+<meta charset="utf-8">
+<meta content="2025-08-20 18:20" name="date">
+<meta content=
+"To reduce the time taken from the message 'Starting Kernel ...' to the shell prompt. There will be bits on Device-Tree's and Kernel config files."
+name="summary">
+<meta name="viewport" content=
+"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+<style>
+*       {color-scheme:dark; font-family: monospace;
+        font-size:18px; line-height:1.4em}
+@media(min-width: 1441px){
+                body{margin:0 12em 0 12em}
+}
+@media (max-width: 1440px){
+        body{margin:0 1em 0 1em}
+}
+h1              {font-size:2em; text-align:center}
+h2      {font-size: 1.5em}
+code{background-color: darkblue}
+img     {display: block; margin-left: auto; margin-right: auto; max-width:90%}
+dd{font-size:0.8em}
+li{margin-bottom:1em}
+</style>
+</head>
+<body>
+<a href="/index.html">←</a>
+<hr>
+<h1>Boot time reduction in Linux</h1>
+<hr>
+<p>I wanted to fiddle around with compiling kernel, u-boot, busybox
+and merging all into an SD card. While doing that I saw my boot
+time come to around <strong>7 seconds</strong>. The things that
+caught my eye in the dmesg logs.</p>
+<ul>
+<li>Many modules are getting loaded which I don't seem to be
+using.</li>
+<li>Somehow my root file-system is taking too long to mount.</li>
+</ul>
+<h2><br>
+Optimizing Modules</h2>
+<p>I thought if I could just set the modules to
+<strong>&lt;N&gt;</strong> at the time of menuconfig, it would
+work.</p>
+<p>See the thing is, Most of the time we are using defconfig files,
+with so many inter-dependent config variables, it might get too
+hard, to consistently build such a kernel configuration. Perhaps
+you could try, as it might save some milli-seconds in booting, due
+to reduced size of <code class="code">du -sh /lib/modules</code> or
+<code class="code">du -sh /boot/zImage</code>.</p>
+<p>But the best bet will be to use a <strong>custom
+Device-tree</strong>. Unused hardware can be removed from it, which
+will ensure correlated modules won't be loaded.</p>
+<p>Steps:</p>
+<ul>
+<li>Go to base Linux directory where you can see
+<strong>arch</strong>, <strong>scripts</strong>. Then save this
+path. <code class="code">export CURR=$(pwd)</code></li>
+<li>Go to the dts folder. For me it was <code class="code">cd
+${CURR}/arch/arm/boot/dts/ti/omap</code></li>
+<li>Considering beaglebone board as the device <code class=
+"code">cpp -nostdinc -undef -x assembler-with-cpp -I./
+-I${CURR}/include am335x-boneblack.dts
+am335x-boneblack.dts.cpp</code>. Now the pre-processed file is
+created.</li>
+<li>Now edit out hardware which is not needed. There is also a way
+to disable using the keyword <strong>status</strong>, but at this
+point I am not sure of where to put the keyword.</li>
+<li>Compile the device tree. <code class=
+"code">.${CURR}/scripts/dtc/dtc -@ -I dts -O dtb -i
+am335-boneblack.dts.cpp -o am335-boneblack.dtb</code>. The
+<strong>@</strong> option is used to help later in dt-overlay
+support.</li>
+<li>Now just copy the output dtb file to your boot device's boot
+partition.</li>
+<li>Now check boot time, you could use this code as init
+application in</li>
+</ul>
+<blockquote>
+<pre>/* File: time_to_boot.c */
+#include&lt;time.h&gt;
+#include&lt;stdio.h&gt;
+#include&lt;unistd.h&gt;
+#include&lt;stdint.h&gt;
+int main(){
+        struct timespec ts;/* time_t tv_sec ; long tv_nsec ; */
+        while(1){
+                /* dmesg uses Monotonic clock to print logs */
+                clock_gettime(CLOCK_MONOTONIC,&amp;ts);
+                /* sec is time_t and nsec is long */
+                printf("sec:%jd nsec:%09ld\n",  (intmax_t)ts.tv_sec,
+                                                ts.tv_nsec);
+                sleep(1);
+        }
+        /* shouldn't reach here */
+        return -1;
+}</pre></blockquote>
+<p>Using this code you can check the boot time, just compile it
+<code class="code">${CROSS_COMPILE}gcc -static -o init
+time_to_boot.c</code>. This command will create a static binary
+(independent of dynamic libraries). This should be placed inside
+/sbin, doing so the kernel will look at /sbin/init and spawn it as
+the first process ( which usually was the busybox symlink).</p>
+<h2><br>
+Checking File-system</h2>
+<p>In embedded system development, sometimes I saw myself getting
+stuck due to no console, due to which I had to poweroff using board
+off button. This might have caused the ext4 file system to get it's
+sanity broken. Do run <code class="code">fsck /dev/sdxn</code>.
+Fsck saved me a lot of time. Just due to filesystem issue I was
+getting a 5 sec boot penalty.</p>
+<h2><br>
+Booting via ram-disk</h2>
+<p>I felt in the case that rootfs has become broken. At-least there
+could be a console before that. What if we boot into a stable r/o
+system, and things such as logging, docs anything related to data
+tbh, is coalesced into the rootfs. In this way whenever something
+happens to the rootfs partition, the system is still working. Also
+another case to think about: Let's assume your device is a camera,
+the time you push the power-on button, the expectation is to see a
+viewfinder screen, ready to click a picture. So if I were to look
+at old photos, I perhaps could give it a wait to load up the
+disk.</p>
+<ul>
+<li>To create a ramdisk we'll have to first create a file and
+decide on a size. Create the file <code class="code">touch
+initrd.img</code>. Fill in with zeroes <code class="code">dd
+if=/dev/zero of=initrd.img bs=1024 count=16000</code> this will
+create 16MiB size of a file.</li>
+<li>Create a mount point <code class="code">mkdir
+initrd.mount</code>. And then mount it as a tmpfs <code class=
+"code">sudo mount -o size=16M -t tmpfs initrd.img
+initrd.mount</code>.</li>
+<li>Now you can use it and fill it with utils, such as busybox,
+modules, vdso.</li>
+<li>Unmount it <code class="code">sudo umount initrd.mount</code>.
+Save initrd.img in boot partition.</li>
+<li>In u-boot, edit either the uEnv.txt or u-boot's internal FAT
+file using shell , the kernel bootargs (command-line parameters)
+need to be changed to boot from the ramdisk. Change root to
+<code class="code">root=/dev/ram0</code>.</li>
+<li>Also the bootcmd will need to change. If earlier the bootcmd
+was <code class="code">load mmc 0:1 0x81000000 zImage; load mmc 0:1
+0x82000000 am335-boneblack.dtb; bootz 0x81000000 -
+0x82000000;</code> , now it needs to be <code class="code">load mmc
+0:1 0x81000000 zImage; load mmc 0:1 0x82000000
+am335x-boneblack.dtb; load mmc 0:1 0x83000000 initrd.img; bootz
+0x81000000 0x83000000:16384000 0x82000000</code>. There is also a
+way to specify the option <code class="code">initrd=</code> in the
+kernel command line params, which I will be exploring later.</li>
+<li>The init application can now be made to mount the data
+partition 'root' to the ramdisk.</li>
+</ul>
+<h2><br>
+U-boot's Falcon</h2>
+<p>In Falcon boot, The SPL (i.e MLO) directly loads the Kernel,
+DTB, Ramdisk appends the kernel command-line and boots using
+<code class="code">bootm</code>. The gist is as follows:</p>
+<ul>
+<li>Edit flags in uboot menuconfig. <code class=
+"code">CONFIG_SPL_LEGACY_IMAGE_FORMAT=y</code>, <code class=
+"code">CONFIG_LEGACY_IMAGE_FORMAT=y</code>, <code class="code">#
+CONFIG_SPL_ENV_IS_NOWHERE is not set</code>, <code class=
+"code">CONFIG_SPL_ENV_IS_IN_FAT</code>.</li>
+<li>Let board boot as normal, interrupt at u-boot proper's shell.
+Now load your dtb ramdisk kernel into memory areas.</li>
+<li>Now create an args file using <code class="code">spl export fdt
+&lt;kernaddr&gt; &lt;rdaddr&gt; &lt;dtbaddr&gt;</code></li>
+<li>Now read logs, there will be a final line saying args placed
+into RAM at some address and ending at another address. So use this
+addresses and calculate size in hex ,such as 45d3. Then place file
+in bootfs using <code class="code">fatwrite mmc 0:1
+0x&lt;startaddr&gt; args &lt;size&gt;</code>.</li>
+<li>Now tell SPL that we want it to boot directly using
+<code class="code">setenv boot_os 1</code>.</li>
+<li>Save!!! <code class="code">saveenv</code>. Note: bootcmd should
+be appropriately set.</li>
+<li>Now you can safely reset.</li>
+<li>Voila</li>
+</ul>
+<h2><br>
+Memory technology & speed</h2>
+<p>We have technologies such as SDMMC, EMMC, NOR-Flash, NAND-Flash,
+and in them a variety of protocols like OSPI,QSPI,SPI and more. The
+only thing at the end of the day is to get an evaluation board if
+you are going to build your own board. Test all interfaces for
+speed. Also technology upgrade every year. A 5 yr old SD card gives
+1MB/s. But a new one with gives around 2-3MB/s. A huge saving. Your
+kernel,intramfs, dtb files are gonna come around to be more than 7
+MB easily.</p>
+<h2><br>
+A better option: fast but small, slow but huge</h2>
+<p>We can have 2 devices. One fast with small memory footprint, so
+it costs a bit less, place bootfs and ramdisk. In the other device
+we have our said rootfs which complements the initramfs. No need to
+pivot_root, plan your rootfs that it doesn't coincide with
+initramfs and mount all adjacently. Choose init processes such that
+it wont require dynamic libraries. If you want those dynamic
+libraries then store it in the faster, now larger memory
+device.</p>
+<h2><br>
+Pack the kernel</h2>
+<p>Compression statistics is a deeply debated and fuzzy topic to
+ascertain. Try running benchmarks on different methods. Compare all
+with load time + decompression time.</p>
+<p>A, trust me bro, advice: Pls dont directly load vmlinux, that's
+incredibly slow as the bottleneck is not decompression but storage
+to memory loads.</p>
+<h2><br>
+Future work</h2>
+<p>Finding memory devices' speeds and getting a table ready for
+beaglebone black. I also got myself a pocket beagle 2, it's
+bootflow involves 3 different processors an R5, M4, A53, (Hmm..
+that's more work to do).</p>
+<h2><br>
+Conclusion</h2>
+<p>I saw a boot time of 0.5 seconds from the u-boot handoff to init
+program. There also is path to reduce u-boot overhead, which also
+should be seen to. In my personal opinion, for embedded devices,
+u-boot is good for development. But for shipping product u-boot is
+quite chunky. I feel the possibility of using Falcon should be
+considered, I saw a second of overall boot time improvement. of
+beaglebone), that initializes the DRAM and only supports 2 commands
+<code class="code">load</code> and <code class=
+"code">bootz</code>.</p>
+<p>by Sidharth Seela</p>
+<hr>
+<a href="/index.html">←</a>
+</body>
+</html>
