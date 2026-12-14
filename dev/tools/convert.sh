@@ -37,5 +37,8 @@ if [[ "$OUTPUT" != *"index.html"* ]];then
 
 	# add a line and home link at bottom
 	sed -i -E 's|</body>|<hr><a href="/index.html">\&#8592;</a>\n&|' $OUTPUT
+
+	# add a break at end
+	sed -i 's|</body>|<br><br>\n&|' $OUTPUT
 fi
 tidy --tidy-mark no -m $OUTPUT
